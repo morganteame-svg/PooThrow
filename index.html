@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PooSlinger</title>
+<style>
+html,body{margin:0;height:100%;background:#1d1a16;color:#f3ead9;font:16px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{width:100%;height:100%;display:block;outline:none}
+#load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#1d1a16;text-align:center;padding:16px}
+#load h1{margin:0;font-size:40px}
+#bar{width:min(420px,80vw);height:12px;border-radius:6px;background:#3a332a;overflow:hidden}
+#fill{height:100%;width:0;background:#a5713a}
+#note{white-space:pre-wrap;max-width:640px}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="-1"></canvas>
+<div id="load"><h1>PooSlinger</h1><div id="bar"><div id="fill"></div></div><div id="note">Downloading…</div></div>
+<script>
+const FILES = {"loader": {"type": "text/javascript", "parts": [{"url": "Build/loader-515c539b-00.gz", "size": 9940}]}, "framework": {"type": "text/javascript", "parts": [{"url": "Build/framework-8f184b76-00.gz", "size": 80783}]}, "code": {"type": "application/wasm", "parts": [{"url": "Build/code-698f3d1c-00.gz", "size": 12113345}]}, "data": {"type": "application/octet-stream", "parts": [{"url": "Build/data-9e97aefa-00.gz", "size": 46591560}, {"url": "Build/data-9e97aefa-01.gz", "size": 46661773}, {"url": "Build/data-9e97aefa-02.gz", "size": 46094203}, {"url": "Build/data-9e97aefa-03.gz", "size": 39071983}, {"url": "Build/data-9e97aefa-04.gz", "size": 29805701}, {"url": "Build/data-9e97aefa-05.gz", "size": 30679084}, {"url": "Build/data-9e97aefa-06.gz", "size": 40284005}, {"url": "Build/data-9e97aefa-07.gz", "size": 42928858}, {"url": "Build/data-9e97aefa-08.gz", "size": 28202427}]}};
+const note = document.getElementById("note"), fill = document.getElementById("fill"), cover = document.getElementById("load");
+const total = Object.values(FILES).flatMap(f => f.parts).reduce((n, p) => n + p.size, 0);
+let got = 0;
+window.pooTimes = { start: performance.now() };
+// A browser may refuse to hold the mouse (Esc pressed just before a click). The next click works, so no error box.
+window.addEventListener("unhandledrejection", e => { if (/pointer lock|exited the lock/i.test(String(e.reason && e.reason.message || e.reason))) { e.preventDefault(); e.stopImmediatePropagation(); } });
+const say = t => { note.textContent = t; };
+async function part(p) {
+  const r = await fetch(p.url);
+  if (!r.ok) throw new Error(p.url + ": " + r.status);
+  const count = new TransformStream({ transform(b, c) {
+    got += b.byteLength;
+    fill.style.width = (80 * got / total) + "%";
+    say("Downloading " + (got / 1048576 | 0) + " of " + (total / 1048576 | 0) + " MB");
+    c.enqueue(b);
+  } });
+  return new Response(r.body.pipeThrough(count).pipeThrough(new DecompressionStream("gzip"))).blob();
+}
+async function whole(f) {
+  const blobs = [];
+  for (let i = 0; i < f.parts.length; i += 4) blobs.push(...await Promise.all(f.parts.slice(i, i + 4).map(part)));
+  return URL.createObjectURL(new Blob(blobs, { type: f.type }));
+}
+(async () => {
+  try {
+    if (!window.DecompressionStream) throw new Error("This browser is too old. Please update it.");
+    const urls = {};
+    for (const k of Object.keys(FILES)) urls[k] = await whole(FILES[k]);
+    window.pooTimes.downloaded = performance.now();
+    say("Starting the town. This takes a while…");
+    await new Promise((ok, bad) => { const s = document.createElement("script"); s.src = urls.loader; s.onload = ok; s.onerror = bad; document.body.append(s); });
+    window.pooGame = await createUnityInstance(document.getElementById("c"), {
+      dataUrl: urls.data, frameworkUrl: urls.framework, codeUrl: urls.code,
+      streamingAssetsUrl: "StreamingAssets", companyName: "MorFlo", productName: "PooSlinger", productVersion: "1", devicePixelRatio: 1,
+    }, p => { fill.style.width = (80 + 20 * p) + "%"; });
+    window.pooTimes.ready = performance.now();
+    Object.values(urls).forEach(URL.revokeObjectURL);
+    cover.remove();
+  } catch (e) { console.error(e); say("Could not start the game.\n" + (e && e.message || e)); }
+})();
+</script>
+</body>
+</html>
